@@ -1,0 +1,13 @@
+services:
+  docsearch:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - docsearch_data:/app/data
+    environment:
+      - DOCSEARCH_DATABASE_URL=sqlite:////app/data/docsearch.db
+    restart: unless-stopped
+
+volumes:
+  docsearch_data:

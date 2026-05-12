@@ -1,0 +1,428 @@
+openapi: 3.0.3
+info:
+  title: DocSearch API
+  description: |
+    轻量级全文检索服务 — 支持文档索引、全文搜索、相关性排序、标签过滤。
+  version: 1.0.0
+  contact:
+    name: MaFee
+    email: MaFee@chen.amp.linkyun.co
+
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+paths:
+  # ============================================================
+  # Documents
+  # ============================================================
+  /api/documents:
+    post:
+      summary: 索引文档
+      description: 创建一篇新文档并建立全文索引。标题权重高于正文。
+      operationId: createDocument
+      tags:
+        - Documents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDocumentRequest"
+            examples:
+              basic:
+                summary: 基础示例
+                value:
+                  title: "FastAPI 入门教程"
+                  content: "FastAPI 是一个现代高性能 Python Web 框架..."
+                  tags: ["python", "fastapi", "web"]
+              minimal:
+                summary: 最小请求
+                value:
+                  title: "Python 列表推导式"
+                  content: "列表推导式是 Python 中创建列表的简洁方式。语法：[expression for item in iterable]"
+      responses:
+        "201":
+          description: 文档创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "400":
+          description: 请求参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: 文档 ID 已存在（仅在指定了 id 时）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    get:
+      summary: 列出文档
+      description: |
+        按条件列出文档：
+        - 不带参数：分页返回全部文档（按创建时间倒序）
+        - 带 tag：按标签过滤
+      operationId: listDocuments
+      tags:
+        - Documents
+      parameters:
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 按标签过滤
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 文档列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentList"
+
+  /api/documents/search:
+    get:
+      summary: 全文检索
+      description: |
+        对文档标题和正文执行全文搜索，返回按相关性排序的结果。
+
+        相关性规则：
+        - 标题命中权重 > 正文命中权重 (2:1)
+        - 完全匹配 > 前缀匹配 > 部分匹配
+        - 多关键词匹配越多，得分越高
+      operationId: searchDocuments
+      tags:
+        - Search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: 搜索关键词
+          examples:
+            python: "Python"
+            fastapi: "FastAPI 框架"
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 在结果中进一步按标签过滤
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 搜索结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResult"
+        "400":
+          description: 查询参数不合法（如空查询）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/documents/{document_id}:
+    get:
+      summary: 获取文档
+      description: 按 ID 获取文档详情
+      operationId: getDocument
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 文档详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "404":
+          description: 文档不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    patch:
+      summary: 更新文档
+      description: 部分更新文档字段。更新 title 或 content 会重建全文索引。
+      operationId: updateDocument
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDocumentRequest"
+      responses:
+        "200":
+          description: 更新后的文档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "404":
+          description: 文档不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: 删除文档
+      description: 软删除文档（不再出现在搜索和列表结果中）
+      operationId: deleteDocument
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: 删除成功
+        "404":
+          description: 文档不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ============================================================
+  # Health
+  # ============================================================
+  /health:
+    get:
+      summary: 健康检查
+      operationId: healthCheck
+      tags:
+        - System
+      responses:
+        "200":
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  version:
+                    type: string
+                    example: "1.0.0"
+
+# ============================================================
+# Components
+# ============================================================
+components:
+  schemas:
+    Document:
+      type: object
+      required:
+        - id
+        - title
+        - content
+        - tags
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 文档唯一标识
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 文档标题
+        content:
+          type: string
+          minLength: 1
+          maxLength: 50000
+          description: 文档正文
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 20
+          description: 标签列表
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateDocumentRequest:
+      type: object
+      required:
+        - title
+        - content
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 50000
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 20
+          default: []
+
+    UpdateDocumentRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 50000
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 20
+      minProperties: 1
+
+    DocumentList:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+
+    SearchResult:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - size
+        - query
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchHit"
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+        query:
+          type: string
+          description: 原始搜索关键词
+
+    SearchHit:
+      type: object
+      required:
+        - document
+        - score
+      properties:
+        document:
+          $ref: "#/components/schemas/Document"
+        score:
+          type: number
+          format: float
+          description: 相关性得分（0–1）
+        highlights:
+          type: array
+          items:
+            type: string
+          description: 匹配片段（截取匹配关键词周围的文本）
+
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum: [validation_error, not_found, conflict]
+        message:
+          type: string
+        detail:
+          type: string
+          description: 可选，错误详情
